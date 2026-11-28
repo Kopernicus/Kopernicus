@@ -24,7 +24,11 @@ jobs:
 
       - name: Download Retooled libs
         run: |
-          gh release download 1.13.0-rc0 --repo KSP1Retooled/retooled --pattern retooled-refs.zip -O /tmp/retooled-refs.zip
+          # All Retooled releases are currently pre-releases, so `gh release download`
+          # without a tag (which only considers the latest full release) won't work.
+          tag=$(gh release list --repo KSP1Retooled/retooled --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          echo "Using Retooled release $tag"
+          gh release download "$tag" --repo KSP1Retooled/retooled --pattern retooled-refs.zip -O /tmp/retooled-refs.zip
           unzip -q /tmp/retooled-refs.zip -d /tmp/retooled
         env:
           GH_TOKEN: ${{ github.token }}
