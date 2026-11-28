@@ -1847,20 +1847,29 @@ namespace Kopernicus
     internal struct ObjectHandle<T> : IDisposable
         where T : class
     {
-        GCHandle handle;
+        public GCHandle Handle { get; private set; }
 
-        public T Target => (T)handle.Target;
+        public T Target => (T)Handle.Target;
 
         public ObjectHandle(T value)
         {
-            handle = GCHandle.Alloc(value);
+            Handle = GCHandle.Alloc(value);
         }
 
-        public void Dispose() => handle.Free();
-
-        public void Dispose(JobHandle job)
+        public ObjectHandle(T value, GCHandleType type)
         {
-            new DisposeJob { handle = this }.Schedule(job);
+            Handle = GCHandle.Alloc(value, type);
+        }
+
+        public void Dispose()
+        {
+            if (Handle.IsAllocated)
+                Handle.Free();
+        }
+
+        public JobHandle Dispose(JobHandle job)
+        {
+            return new DisposeJob { handle = this }.Schedule(job);
         }
 
         struct DisposeJob : IJob

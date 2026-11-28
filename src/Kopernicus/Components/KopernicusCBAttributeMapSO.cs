@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Serialization;
 using System.Security.Policy;
 using System.Threading;
+using KSPTextureLoader;
 using Unity.Burst;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -23,14 +25,13 @@ namespace Kopernicus.Components
     /// - Fixed a bug in the stock bilinear interpolation, causing incorrect results in a specific direction
     /// on biome transitions.
     /// </summary>
-    [BurstCompile]
-    public class KopernicusCBAttributeMapSO : CBAttributeMapSO
+    public partial class KopernicusCBAttributeMapSO : CBAttributeMapSO
     {
         /// <summary>
         /// If possible we attempt to use a more compressed texture format
         /// for the outputs of CompileToTexture.
         /// </summary>
-        enum Quantization
+        internal enum Quantization
         {
             RGBA32,
             RGB565,
@@ -178,160 +179,39 @@ namespace Kopernicus.Components
         /// Create a "compiled" biome map from a texture. Attributes **must** be populated prior to calling this.
         /// Note that the depth param is ignored, as we always encode biomes in a 1 Bpp array.
         /// </summary>
-        public override unsafe void CreateMap(MapDepth depth, Texture2D tex)
+        public override void CreateMap(MapDepth depth, Texture2D tex)
         {
-            _name = tex.name;
-            _width = tex.width;
-            _height = tex.height;
-            _bpp = 1;
-            _rowWidth = _width;
-            _isCompiled = true;
-
             if (Attributes == null || Attributes.Length == 0)
                 throw new Exception("Attributes must be populated before creating the map from a texture !");
 
             if (Attributes.Length > 256)
                 throw new Exception("Can't have more than 256 biomes !");
 
-            int biomeCount = Attributes.Length;
-            var biomeColors = new NativeArray<RGBA32>(biomeCount, Allocator.TempJob);
-            using var biomeColorsGuard = new AsyncNativeArrayDisposeGuard<RGBA32>(biomeColors);
+            using var texture = CPUTexture2D.Create(tex);
+            var info = ConvertFromCPUTexture(Attributes, texture, nonExactThreshold);
 
-            for (int i = biomeCount; i-- > 0;)
-                biomeColors[i] = Attributes[i].mapColor;
-
-            int size = _height * _width;
-
-            Color32[] colorData = tex.GetPixels32();
-            _data = new byte[size];
-
-            int badPixelsCount = 0;
-
-            fixed (Color32* pcolorData = colorData)
-            fixed (byte* pdata = _data)
-            {
-                var ncolorData = NativeArraySafety.Wrap<Color32>(pcolorData, colorData.Length, Allocator.Invalid);
-                var ndata = NativeArraySafety.Wrap<byte>(pdata, _data.Length, Allocator.Invalid);
-
-                var job = new ConvertFromTextureJob
-                {
-                    badPixelsCount = &badPixelsCount,
-                    output = ndata,
-                    input = ncolorData,
-                    biomeColors = biomeColors,
-
-                    width = _width,
-                    height = _height,
-                    nonExactThreshold = nonExactThreshold
-                };
-
-                QuantizeBiomeColors();
-
-                job.Schedule().Complete();
-            }
-
-            if (badPixelsCount > 0)
-            {
-                Logger.Active.Log($"Loading {_name} : {badPixelsCount} ({(badPixelsCount / (float)size):P3}) pixels not matching a biome color, check the biome texture and biome definitions.");
-            }
+            name = tex.name;
+            CreateMap(info);
         }
 
-        [BurstCompile]
-        unsafe struct ConvertFromTextureJob : IJobParallelFor
-        {
-            [NativeDisableUnsafePtrRestriction]
-            public int* badPixelsCount;
-            [NativeDisableParallelForRestriction]
-            [NativeDisableContainerSafetyRestriction]
-            public NativeArray<byte> output;
-            [ReadOnly]
-            [NativeDisableContainerSafetyRestriction]
-            public NativeArray<Color32> input;
-            [ReadOnly]
-            public NativeArray<RGBA32> biomeColors;
-
-            public int width;
-            public int height;
-            public float nonExactThreshold;
-
-            public void Execute(int y)
-            {
-                ref int badPixelsCount = ref *this.badPixelsCount;
-                int baseIndex = y * width;
-
-                for (int x = 0; x < width; ++x)
-                {
-                    int inputIndex = baseIndex + x;
-                    RGBA32 pixelColor = input[inputIndex];
-
-                    int biomeIndex = -1;
-                    for (int i = 0; i < biomeColors.Length; ++i)
-                    {
-                        if (biomeColors[i] != pixelColor)
-                            continue;
-                        biomeIndex = i;
-                        break;
-                    }
-
-                    if (biomeIndex == -1)
-                    {
-                        Interlocked.Increment(ref badPixelsCount);
-                        biomeIndex = GetBiomeIndexFromTexture(
-                            (double)x / width,
-                            (double)y / height,
-                            biomeColors,
-                            input,
-                            width,
-                            height,
-                            nonExactThreshold
-                        );
-                    }
-
-                    output[baseIndex + x] = (byte)biomeIndex;
-                }
-            }
-
-            public JobHandle Schedule(JobHandle dependsOn = default)
-            {
-                var batchCount = Math.Max(height / 128, 1);
-                return IJobParallelForExtensions.Schedule(this, height, batchCount, dependsOn);
-            }
-        }
-
-        private static int GetBiomeIndexFromTexture(double x, double y, NativeArray<RGBA32> biomeColors, NativeArray<Color32> colorData, int width, int height, float nonExactThreshold)
-        {
-            GetBilinearCoordinates(x, y, width, height, out int minX, out int maxX, out int minY, out int maxY, out double midX, out double midY);
-
-            // Get 4 samples pixels for bilinear interpolation
-            RGBA32 c00 = GetRGBA32AtTextureCoords(minX, minY, colorData, width);
-            RGBA32 c10 = GetRGBA32AtTextureCoords(maxX, minY, colorData, width);
-            RGBA32 c01 = GetRGBA32AtTextureCoords(minX, maxY, colorData, width);
-            RGBA32 c11 = GetRGBA32AtTextureCoords(maxX, maxY, colorData, width);
-
-            return GetBiomeIndexStockBilinearSampling(biomeColors, c00, c10, c01, c11, midX, midY, GetIntNonExactThreshold(nonExactThreshold));
-        }
-
-        private void QuantizeBiomeColors()
+        private static Quantization QuantizeBiomeColors(MapAttribute[] attributes)
         {
             if (SystemInfo.SupportsTextureFormat(TextureFormat.RGB565))
             {
-                if (QuantizeBiomeColorsRGB565())
-                {
-                    quantization = Quantization.RGB565;
-                    return;
-                }
+                if (QuantizeBiomeColorsRGB565(attributes))
+                    return Quantization.RGB565;
             }
 
-            quantization = Quantization.RGBA32;
+            return Quantization.RGBA32;
         }
 
-        private unsafe bool QuantizeBiomeColorsRGB565()
+        private static unsafe bool QuantizeBiomeColorsRGB565(MapAttribute[] attributes)
         {
-            var count = Attributes.Length;
+            var count = attributes.Length;
             var quantized = stackalloc ushort[count];
 
             for (int i = 0; i < count; ++i)
-                quantized[i] = ConvertToRGB565(Attributes[i].mapColor);
+                quantized[i] = ConvertToRGB565(attributes[i].mapColor);
 
             for (int i = 0; i < count; ++i)
                 for (int j = i + 1; j < count; ++j)
@@ -339,13 +219,13 @@ namespace Kopernicus.Components
                         return false;
 
             // Update the attribute colors to their quantized equivalents
-            for (int i = 0; i < Attributes.Length; ++i)
+            for (int i = 0; i < attributes.Length; ++i)
             {
-                var color = Attributes[i].mapColor;
+                var color = attributes[i].mapColor;
                 var r = Mathf.RoundToInt(color.r * 31f) * (1f / 31f);
                 var g = Mathf.RoundToInt(color.g * 63f) * (1f / 63f);
                 var b = Mathf.RoundToInt(color.b * 31f) * (1f / 31f);
-                Attributes[i].mapColor = new Color(r, g, b, 1f);
+                attributes[i].mapColor = new Color(r, g, b, 1f);
             }
 
             return true;
@@ -438,7 +318,7 @@ namespace Kopernicus.Components
                     nonExactThreshold = stockMap.nonExactThreshold
                 };
 
-                QuantizeBiomeColors();
+                quantization = QuantizeBiomeColors(Attributes);
 
                 job.Schedule().Complete();
             }
@@ -695,14 +575,6 @@ namespace Kopernicus.Components
         {
             int index = x * 3 + y * rowWidth;
             return new RGBA32(rgbData[index], rgbData[index + 1], rgbData[index + 2]);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static RGBA32 GetRGBA32AtTextureCoords(int x, int y, NativeArray<Color32> colorData, int width)
-        {
-            Color32 color32 = colorData[x + y * width];
-            color32.a = 255;
-            return color32;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
