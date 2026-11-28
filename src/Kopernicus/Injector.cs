@@ -54,7 +54,7 @@ namespace Kopernicus
     public class Injector : MonoBehaviour
     {
         // Name of the config node group which manages Kopernicus
-        private const String ROOT_NODE_NAME = "Kopernicus";
+        internal const String ROOT_NODE_NAME = "Kopernicus";
 
         // The checksum of the System.cfg file.
         [SuppressMessage("ReSharper", "UnusedMember.Local")]
@@ -211,6 +211,9 @@ namespace Kopernicus
             }
             finally
             {
+                // Drop the preloaded biome maps that didn't get used.
+                BiomeMapPreloader.ClearCache();
+
                 // Attempt to reduce memory usage by immediately unloading unused textures
                 TextureLoader.ImmediatelyDestroyUnusedTextures();
             }

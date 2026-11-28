@@ -24,6 +24,7 @@
  */
 
 using Kopernicus.Components;
+using Kopernicus.ConfigParser;
 using Kopernicus.ConfigParser.Attributes;
 using Kopernicus.ConfigParser.BuiltinTypeParsers;
 using Kopernicus.ConfigParser.Enumerations;
@@ -471,40 +472,78 @@ namespace Kopernicus.Configuration
                     return null;
                 }
 
-                var options = new TextureLoadOptions
-                {
-                    Hint = TextureLoadHint.Synchronous,
-                    Unreadable = false
-                };
-                using (var handle = TextureLoader.LoadTexture<Texture2D>(_biomeMap, options))
-                {
-                    Texture2D texture;
-                    try
-                    {
-                        texture = handle.GetTexture();
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Active.Log($"Failed to load biomeMap '{_biomeMap}'");
-                        Logger.Active.LogException(ex);
-                        return null;
-                    }
-
-                    // This needs to happen after calling GetTexture because a sync asset bundle
-                    // load will let other coroutines run in the meantime. Since we're running in
-                    // Awake, this can potentially call Resources.UnloadUnusedAssets.
-                    //
-                    // Resources.UnloadUnusedAssets does not check for ScriptableObjects that are
-                    // only referenced by stack variables, which kopernicusBiomeMap is, so it ends
-                    // up getting deleted out from under our feet.
-                    //
-                    // We avoid this by creating it after we have loaded the texture.
-                    kopernicusBiomeMap = ScriptableObject.CreateInstance<KopernicusCBAttributeMapSO>();
-                    kopernicusBiomeMap.CreateMapWithAttributes(texture, mapAttributes);
-                }
+                kopernicusBiomeMap = CreateBiomeMap(_biomeMap, mapAttributes);
+                if (kopernicusBiomeMap == null)
+                    return null;
             }
 
             return kopernicusBiomeMap;
+        }
+
+        /// <summary>
+        /// Create the biome map for a texture. This usually picks up a conversion
+        /// that was started while the game was loading and has already finished.
+        /// </summary>
+        /// <returns>The map, or null if the texture failed to load.</returns>
+        private static KopernicusCBAttributeMapSO CreateBiomeMap(string path, CBAttributeMapSO.MapAttribute[] mapAttributes)
+        {
+            Body body = Parser.GetState<Body>("Kopernicus:currentBody");
+            string key = body?.Identifier ?? body?.Name;
+
+            KopernicusCBAttributeMapSO.MapInfo info = null;
+            try
+            {
+                info = BiomeMapPreloader.GetCachedInfo(key);
+            }
+            catch (Exception ex)
+            {
+                // Loading it again below reports the error if it still happens.
+                Logger.Active.Log($"Failed to preload biomeMap '{path}'");
+                Logger.Active.LogException(ex);
+            }
+
+            KopernicusCBAttributeMapSO map;
+            if (info is not null)
+            {
+                map = ScriptableObject.CreateInstance<KopernicusCBAttributeMapSO>();
+                map.name = path;
+                map.CreateMap(info);
+                return map;
+            }
+
+            using var handle = TextureLoader.LoadCPUTexture(path, new TextureLoadOptions
+            {
+                Hint = TextureLoadHint.Synchronous,
+                Unreadable = false
+            });
+
+            CPUTexture2D texture;
+            try
+            {
+                texture = handle.GetTexture();
+            }
+            catch (Exception ex)
+            {
+                Logger.Active.Log($"Failed to load biomeMap '{path}'");
+                Logger.Active.LogException(ex);
+                return null;
+            }
+
+            info = KopernicusCBAttributeMapSO.ConvertFromCPUTexture(mapAttributes, texture);
+
+            // This needs to happen after calling GetTexture because a sync asset bundle
+            // load will let other coroutines run in the meantime. Since we're running in
+            // Awake, this can potentially call Resources.UnloadUnusedAssets.
+            //
+            // Resources.UnloadUnusedAssets does not check for ScriptableObjects that are
+            // only referenced by stack variables, which the map is, so it ends up getting
+            // deleted out from under our feet.
+            //
+            // We avoid this by creating it after we have loaded the texture.
+            map = ScriptableObject.CreateInstance<KopernicusCBAttributeMapSO>();
+            map.name = path;
+            map.CreateMap(info);
+            return map;
         }
 
         /// <summary>

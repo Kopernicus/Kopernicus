@@ -121,5 +121,11 @@ namespace Unity.Burst
             Options = options;
         }
     }
+
+    [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
+    internal sealed class RegisterGenericJobTypeAttribute(Type type) : Attribute
+    {
+        public Type Type => type;
+    }
 }
 #endif

@@ -160,12 +160,16 @@ namespace Kopernicus.Configuration
             }
         }
     }
+
     public class ConfigLoader : MonoBehaviour
     {
         public static void ModuleManagerPostLoad()
         {
             //Load our settings
             RuntimeUtility.RuntimeUtility.KopernicusConfig.loadMainSettings();
+
+            // Start loading biome maps now so they are ready by the time the system is parsed
+            BiomeMapPreloader.Preload();
         }
     }
 }
