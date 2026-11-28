@@ -267,8 +267,11 @@ namespace Kopernicus
             harmony.CreateClassProcessor(typeof(Components.ModularScatter.PQSLandControl_LandClassScatter_Setup)).Patch();
 
             // Kopernicus.RuntimeUtility
+            // KSP Retooled sets the floating origin from double-precision positions by itself.
+#if !KSP_RETOOLED
             harmony.CreateClassProcessor(typeof(RuntimeUtility.PreciseKSCFloatingOrigin)).Patch();
             harmony.CreateClassProcessor(typeof(RuntimeUtility.PreciseFlightFloatingOrigin)).Patch();
+#endif
         }
 
         #region PrePatchFixups
