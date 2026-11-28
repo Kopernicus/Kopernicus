@@ -1,5 +1,12 @@
 # Kopernicus Changelog
 
+## 257
+1. Fixed "Return to KSC" waypoint being mistakenly misplaced if the homeworld was not named "Kerbin"
+2. Fixed KSPTL textures not properly setting texture options.
+3. Fix rotation periods for CBs with >90deg inclination.
+4. Skip the precise floating origin patches on Retooled 1.13.0, which patches them itself.
+5. Performance improvements to png biome map loading (async loading).
+
 ## 256
 1. Changed main menu planet rotation speed to default to Kerbin speed and then be only configurable by author via mainMenuBodyRotationMult parameter, because it turns out some planet pack worlds (Mesbin etc) actually spin dangerously fast.
 2. If you are a user with epilepsy please download this immediately.
