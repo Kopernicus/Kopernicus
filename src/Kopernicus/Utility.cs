@@ -590,6 +590,11 @@ namespace Kopernicus
                 return mesh;
             }
 
+            // Unity's unused asset cleanup after a scene load is still pending when addons start.
+            // A synchronous asset bundle load below, such as one made by EnableBody, can run it,
+            // and it destroys this mesh because only a local refers to it.
+            mesh.hideFlags = HideFlags.DontUnloadUnusedAsset;
+
             // first we enable all maps
             OnDemandStorage.EnableBody(body.bodyName);
 
@@ -703,6 +708,8 @@ namespace Kopernicus
                 UnityEngine.Object.Destroy(pqsVersionGameObject);
             }
             OnDemandStorage.DisableBody(body.bodyName);
+
+            mesh.hideFlags = HideFlags.None;
 
             // Return the generated scaled space mesh
             return mesh;
