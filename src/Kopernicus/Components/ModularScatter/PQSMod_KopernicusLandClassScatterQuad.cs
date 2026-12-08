@@ -169,6 +169,7 @@ namespace Kopernicus.Components.ModularScatter
                         scatterTransform.SetParent(transform, false);
                         if (modularScatter.scatterColliders != null)
                         {
+                            scatterGO.AddComponent<KopernicusSurfaceObject>().objectName = modularScatter.scatterName;
                             MeshCollider mc = scatterGO.AddComponent<MeshCollider>();
                             // if there is a single collider mesh, assign it right now and never assign
                             // it again to avoid the overhead of re-baking it every time.
