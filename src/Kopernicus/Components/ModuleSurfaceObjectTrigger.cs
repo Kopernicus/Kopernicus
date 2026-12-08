@@ -76,7 +76,7 @@ namespace Kopernicus.Components
         public NumericParser<Single> distance;
 
         private PartModule _targetModule;
-        private Boolean _isNearObject = true;
+        private Boolean _isNearObject;
         private readonly Collider[] _colliders = new Collider[128];
 
         public override void OnLoad(ConfigNode node)
@@ -92,48 +92,62 @@ namespace Kopernicus.Components
         public override void OnStart(StartState state)
         {
             Type type = Parser.ModTypes.Find(t => t.Name == module && typeof(PartModule).IsAssignableFrom(t));
+            if (type == null)
+            {
+                Debug.LogError($"[Kopernicus] ModuleSurfaceObjectTrigger on {part.partInfo?.name}: unknown module '{module}'");
+                return;
+            }
+
             for (Int32 i = 0; i < part.Modules.Count; i++)
             {
                 PartModule partModule = part.Modules[i];
-                if (!type.IsInstanceOfType(partModule))
+                if (type.IsInstanceOfType(partModule) && MatchesProperties(partModule))
                 {
-                    continue;
+                    _targetModule = partModule;
+                    break;
                 }
-
-                Boolean isModule = true;
-                foreach (KeyValuePair<String, String> keyValuePair in properties)
-                {
-                    BaseField field = partModule.Fields[keyValuePair.Key];
-                    String fieldValue = field.GetValue(partModule).ToString();
-                    if (fieldValue != keyValuePair.Value)
-                    {
-                        isModule = false;
-                    }
-                }
-
-                if (!isModule)
-                {
-                    continue;
-                }
-
-                _targetModule = partModule;
-                break;
             }
+
+            if (_targetModule == null)
+            {
+                Debug.LogError($"[Kopernicus] ModuleSurfaceObjectTrigger on {part.partInfo?.name}: no {module} module matches the given Properties");
+                return;
+            }
+
+            ApplyToggles();
+        }
+
+        private Boolean MatchesProperties(PartModule partModule)
+        {
+            if (properties == null)
+            {
+                return true;
+            }
+
+            foreach (KeyValuePair<String, String> keyValuePair in properties)
+            {
+                BaseField field = partModule.Fields[keyValuePair.Key];
+                if (field?.GetValue(partModule)?.ToString() != keyValuePair.Value)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         public override void OnUpdate()
         {
-            // Check if we are near a surface feature
-            Boolean isNearObject = false;
-            Physics.OverlapSphereNonAlloc(FlightGlobals.ship_position, distance, _colliders);
-            for (Int32 i = 0; i < _colliders.Length; i++)
+            if (_targetModule == null || objects == null)
             {
-                if (_colliders[i] == null)
-                {
-                    continue;
-                }
+                return;
+            }
 
-                if (!_colliders[i].gameObject.activeSelf)
+            Boolean isNearObject = false;
+            Int32 count = Physics.OverlapSphereNonAlloc(part.transform.position, distance, _colliders);
+            for (Int32 i = 0; i < count; i++)
+            {
+                if (!_colliders[i].gameObject.activeInHierarchy)
                 {
                     continue;
                 }
@@ -148,14 +162,17 @@ namespace Kopernicus.Components
                 break;
             }
 
-            // Has the value changed?
             if (isNearObject != _isNearObject)
             {
-                _targetModule.SendMessage(isNearObject ? "OnObjectInRange" : "OnObjectOutOfRange");
+                _isNearObject = isNearObject;
+                _targetModule.SendMessage(isNearObject ? "OnObjectInRange" : "OnObjectOutOfRange", SendMessageOptions.DontRequireReceiver);
             }
 
-            _isNearObject = isNearObject;
+            ApplyToggles();
+        }
 
+        private void ApplyToggles()
+        {
             if (toggles == null)
             {
                 return;
