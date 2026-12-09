@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -7,6 +7,7 @@ using TMPro;
 using KSP.Localization;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 
 namespace Kopernicus.UI.MissingTexturesPopup;
 
@@ -40,6 +41,8 @@ internal class MissingTexturesWindow : MonoBehaviour
         // Root window
         var windowGo = Object.Instantiate(UIBuilder.Prefab("UIBoxPrefab"), parent);
         windowGo.name = "KopernicusMissingTexturesWindow";
+
+        windowGo.AddComponent<DestroyOnSceneChange>();
 
         var windowRect = windowGo.GetComponent<RectTransform>();
         windowRect.anchorMin = new Vector2(0.5f, 0.5f);
